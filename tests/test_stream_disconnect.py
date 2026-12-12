@@ -195,39 +195,58 @@ async def test_stream_teardown_is_clean_after_client_disconnect(pool_errors, mon
         f"teardown log row was lost; last row is {last!r}")
 
 
-async def test_unshielded_session_close_still_reproduces_it(pool_errors):
+async def test_unshielded_teardown_is_interrupted_by_disconnect(pool_errors):
+    """Prove the ASGI harness cancels unshielded cleanup deterministically.
+
+    A pool ERROR is driver- and timing-dependent: modern SQLAlchemy/SQLite can
+    cancel before a connection is checked out or silently discard it. Instead,
+    check the lost teardown write directly, then shield session cleanup so this
+    negative control cannot leak a connection or SQLite worker thread.
     """
-    Sensitivity check for the harness: the SAME pattern with a plain
-    AsyncSession (what the code used before `_DisconnectSafeSession`) DOES
-    produce the reported pool error. If this ever stops failing, the assertions
-    around it would be passing vacuously.
-    """
+    import anyio
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
     UnsafeSession = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
-
+    reached_cleanup = asyncio.Event()
+    interrupted = asyncio.Event()
+    committed = asyncio.Event()
     app = FastAPI()
 
     @app.get("/play.ts")
     async def play():
         async def gen():
+            session = UnsafeSession()
             try:
+                # Check out the connection before the player disconnects.
+                await session.execute(select(func.count()).select_from(Log))
                 for _ in range(100000):
                     yield b"x" * 65536
-                    await asyncio.sleep(0.15)   # <- the disconnect lands here
+                    await asyncio.sleep(0.15)
             finally:
-                # what the old pump's finally did: DB work while the request
-                # task is being cancelled
-                async with UnsafeSession() as s:
-                    await s.execute(select(func.count()).select_from(Log))
-                    await s.commit()
+                reached_cleanup.set()
+                try:
+                    # Force a checkpoint under Starlette's cancelled scope.
+                    # The unsafe cleanup never reaches its database write.
+                    await anyio.lowlevel.checkpoint()
+                    session.add(Log(level="INFO", module="stream", message="unsafe cleanup"))
+                    await session.commit()
+                    committed.set()
+                except asyncio.CancelledError:
+                    interrupted.set()
+                    raise
+                finally:
+                    # Prevent the deliberately unsafe test from leaking the
+                    # connection while still recording the interruption above.
+                    with anyio.CancelScope(shield=True):
+                        await session.close()
         return StreamingResponse(gen(), media_type="video/mp2t")
 
-    await _run_until_disconnect(app, chunks=3)
-    await asyncio.sleep(0.2)
-
-    assert pool_errors, (
-        "the unshielded pattern no longer reproduces the pool error - this "
-        "harness has stopped detecting the bug it is meant to guard against")
+    sent = await _run_until_disconnect(app, chunks=3)
+    assert sent >= 3
+    assert reached_cleanup.is_set(), "the disconnect never entered cleanup"
+    assert interrupted.is_set(), "the harness did not cancel unshielded cleanup"
+    assert not committed.is_set(), "unshielded cleanup unexpectedly completed"
+    assert await _count(Log) == 0
+    assert pool_errors == []
 
 
 async def test_get_db_survives_an_abandoned_request(pool_errors):
