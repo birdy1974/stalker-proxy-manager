@@ -205,3 +205,18 @@ async def test_selected_template_file_imports_exactly_13_into_an_empty_table():
     assert body["updated"] == 0
     assert body["skipped"] == []
     assert set(await _template_names()) == set(EXPECTED_NAMES)
+
+async def test_import_upgrades_legacy_fields_map_but_not_manual():
+    rows = _pack()["ffmpeg_templates"][:2]
+    for index, row in enumerate(rows):
+        row["command"] = row["command"].replace("-map 0:a?", "-map 0:a:0?")
+        row["command_source"] = "fields" if index == 0 else "manual"
+    payload = {"mode": "merge", "data": {"ffmpeg_templates": rows}}
+    async with AsyncClient(transport=ASGITransport(app=app),
+                           base_url="http://testserver") as client:
+        result = await client.post("/api/import", json=payload)
+    assert result.status_code == 200, result.text
+    async with SessionLocal() as db:
+        saved = {row.name: row for row in (await db.execute(select(FFmpegTemplate))).scalars()}
+    assert "-map 0:a?" in saved[rows[0]["name"]].command
+    assert "-map 0:a:0?" in saved[rows[1]["name"]].command

@@ -68,7 +68,7 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/media/Bladel 1979.mp4':
   Stream #0:0[0x1](und): Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le(tv), 1920x1080, 4000 kb/s, 25 fps, 25 tbr, 12800 tbn (default)
   Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 192 kb/s (default)
 """
-    assert _parse_codecs(text) == {"video": "hevc", "audio": "aac"}
+    assert _parse_codecs(text) == {"video": "hevc", "audio": "aac", "audio_codecs": ["aac"]}
 
 
 def test_parse_codecs_skips_attached_pictures():
@@ -86,7 +86,7 @@ def test_parse_codecs_ignores_the_output_section_and_empty_input():
 Output #0, null, to 'pipe:':
   Stream #0:0(und): Video: wrapped_avframe, yuv420p, 720x576, q=2-31, 200 kb/s, 25 fps
 """
-    assert _parse_codecs(text) == {"video": "mpeg2video", "audio": None}
+    assert _parse_codecs(text) == {"video": "mpeg2video", "audio": None, "audio_codecs": []}
     assert _parse_codecs("no streams here") is None
 
 
@@ -121,7 +121,7 @@ async def test_gate_keeps_h264_filter_untouched():
 async def test_gate_swaps_the_filter_for_hevc():
     """The reported bug: HEVC file + h264_mp4toannexb = rc=234, zero bytes."""
     args = _argv(COPY_CMD)
-    out = await _gate(args, {"video": "hevc", "audio": "aac"})
+    out = await _gate(args, {"video": "hevc", "audio": "aac", "audio_codecs": ["aac"]})
     assert _bsf(out) == "hevc_mp4toannexb"
 
 
@@ -140,7 +140,7 @@ async def test_gate_adds_the_filter_when_a_hand_written_template_lacks_it():
     cmd = (f"ffmpeg -i {URL_PLACEHOLDER} -map 0:v:0 -map 0:a:0? "
            "-c:v copy -c:a copy -f mpegts pipe:1")
     args = _argv(cmd)                       # _ensure_annexb assumes h264 ...
-    out = await _gate(args, {"video": "hevc", "audio": "aac"})
+    out = await _gate(args, {"video": "hevc", "audio": "aac", "audio_codecs": ["aac"]})
     assert _bsf(out) == "hevc_mp4toannexb"  # ... the gate corrects it
     assert _opt(out, "-c:v") == "copy"
 
@@ -173,10 +173,10 @@ async def test_gate_steps_aside_when_it_has_no_ground_truth():
     mk = _argv(f"ffmpeg -i {URL_PLACEHOLDER} -c copy -f matroska -live 1 pipe:1")
     assert await _gate(mk, {"video": "vp9", "audio": "opus"}) == mk
     live = _argv(COPY_CMD, "http://cdn/live.ts", pace=False)
-    assert await _gate(live, {"video": "hevc", "audio": "aac"},
+    assert await _gate(live, {"video": "hevc", "audio": "aac", "audio_codecs": ["aac"]},
                      url="http://cdn/live.ts", pace=False) == live
     tr = _argv(f"ffmpeg -i {URL_PLACEHOLDER} -c:v libx264 -c:a aac -f mpegts pipe:1")
-    assert await _gate(tr, {"video": "hevc", "audio": "aac"}) == tr
+    assert await _gate(tr, {"video": "hevc", "audio": "aac", "audio_codecs": ["aac"]}) == tr
 
 
 # --------------------------------------------------------------------------- #
@@ -336,3 +336,17 @@ async def test_local_pump_logs_ffmpeg_tail_after_a_silent_stall(monkeypatch):
     assert "still running" in joined
     assert "boom-error" in joined
     assert "stopped after" in joined
+
+
+async def test_all_audio_map_checks_incompatible_secondary_track():
+    command = COPY_CMD.replace("0:a:0?", "0:a?")
+    result = await _gate(_argv(command), {"video": "h264", "audio": "aac",
+                                         "audio_codecs": ["aac", "vorbis"]})
+    assert _opt(result, "-c:a") == "ac3"
+    assert _opt(result, "-c:v") == "copy"
+    assert "0:a?" in result
+
+
+def test_parse_codecs_reports_all_audio_tracks():
+    text = "Stream #0:0: Video: h264\nStream #0:1: Audio: aac\nStream #0:2: Audio: vorbis\n"
+    assert _parse_codecs(text)["audio_codecs"] == ["aac", "vorbis"]

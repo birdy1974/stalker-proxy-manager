@@ -163,7 +163,7 @@ async def test_gate_maps_around_codecs_matroska_cannot_hold():
     args = await _gate(cmd, "/media/movie.mkv",
                        [{"index": 2, "codec": "dvb_teletext"},
                         {"index": 3, "codec": "subrip"}])
-    assert _specs(args) == ["0:v:0", "0:a:0?", "0:s:1"]      # teletext skipped
+    assert _specs(args) == ["0:v:0", "0:a?", "0:s:1"]      # teletext skipped
     assert args[args.index("-c:s") + 1] == "copy"
 
 

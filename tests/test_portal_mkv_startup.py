@@ -80,7 +80,7 @@ async def test_cached_portal_metadata_still_skips_incompatible_subtitle_codecs(m
     args = StreamManager._ffmpeg_argv(_command(), url, pace=True)
     result = await StreamManager()._subs_gate(args, url, True, "Movie")
     maps = [result[i + 1] for i, token in enumerate(result) if token == "-map"]
-    assert maps == ["0:v:0", "0:a:0?", "0:s:1", "0:s:2"]
+    assert maps == ["0:v:0", "0:a?", "0:s:1", "0:s:2"]
     assert "-sn" not in result  # English AND French kept; no language filtering
 
 

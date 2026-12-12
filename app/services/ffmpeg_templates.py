@@ -763,7 +763,7 @@ def build_command(opts: FFmpegOptions, ffmpeg_bin: str = "ffmpeg") -> str:
         filters.append("setsar=1")      # neutral SAR honours the aspect choice
         c += ["-vf", ",".join(filters)]
 
-    # ---- stream mapping (first video + optional audio + subtitles per mode)
+    # ---- stream mapping (first video + all optional audio tracks + subtitles per mode)
     # Subtitles in a transcoded MPEG-TS/HLS pipe are the exception, not the
     # rule: the pipe can only carry DVB bitmap subs, and carrying them at all
     # is an explicit opt-in (`subs` field: dvb). Everything else drops them
@@ -781,7 +781,7 @@ def build_command(opts: FFmpegOptions, ffmpeg_bin: str = "ffmpeg") -> str:
     # against the real source (probe) so a text-only source degrades to -sn
     # instead of killing the stream.
     c += ["-map", "0:v:0"]
-    c += ["-map", "0:a:0?"] if opts.audio_codec != "none" else ["-an"]
+    c += ["-map", "0:a?"] if opts.audio_codec != "none" else ["-an"]
     if mode in ("dvb", "keep"):
         # optional map: a source without any subtitle track keeps playing
         c += ["-map", "0:s?"]
@@ -887,6 +887,11 @@ def build_command(opts: FFmpegOptions, ffmpeg_bin: str = "ffmpeg") -> str:
                 c += [flag, val]
         c += ["pipe:1"]
     return _join_tokens(c)
+
+
+def upgrade_generated_audio_map(command: str) -> str:
+    """Upgrade the legacy generated first-audio map, not manual commands."""
+    return re.sub(r"(?<!\S)-map\s+0:a:0\?(?=\s|$)", "-map 0:a?", command)
 
 
 def mpegts_copy_command(ffmpeg_bin: str = "ffmpeg") -> str:

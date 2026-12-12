@@ -82,7 +82,7 @@ async def test_persisted_probe_primes_both_startup_gates(tmp_path, monkeypatch):
 
     monkeypatch.setattr(probe_service.asyncio, "create_subprocess_exec", must_not_probe)
     assert await StreamManager().local_disk_path(item_id) == (str(path), "Cached movie")
-    assert await media_codecs(str(path), is_url=False) == {"video": "hevc", "audio": "flac"}
+    assert await media_codecs(str(path), is_url=False) == {"video": "hevc", "audio": "flac", "audio_codecs": ["flac"]}
     assert await subtitle_streams(str(path), is_url=False) == [
         {"index": 2, "codec": "subrip"}
     ]

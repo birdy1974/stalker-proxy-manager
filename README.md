@@ -699,6 +699,24 @@ ffmpeg -rw_timeout 10000000 -reconnect 1 -reconnect_at_eof 1 -reconnect_streamed
 
 There is deliberately **no burn-in mode**: rendering text into the picture (libass `subtitles=` filter) requires CPU video frames, which would defeat hardware-only transcoding. A stored command that still contains a `subtitles=` filter has it stripped at spawn time, and the parser flags it (`subtitles= burn filter dropped: software-only`). Text subtitles therefore have exactly two supported routes: keep them in the *original file* (local items served with the Copy/Redirect templates play the untouched MKV/MP4, and the player loads them as usual), or pre-burn them into the file outside this proxy. Sources whose only tracks are text get their mapping **automatically degraded to `-sn` at spawn** — the spawn gate probes the file/link once (8 s cap; the 10-min cache is keyed without the per-play token, so a second play of the same movie skips the probe) and logs `no convertible (bitmap) subtitle track -> subtitles dropped` instead of letting ffmpeg die. Live plays are never probed (zapping stays instant; live TS carries DVB subs natively). Every shipped MPEG-TS preset (VAAPI 720p/1080p, QSV, Copy, Dreambox, Vu+ Duo2 live) ships with `subs=dvb`, and the two Matroska presets ship with `subs=keep`; set the field back to *Drop* on any template if you prefer no subtitle track at all.
 
+### Multiple audio tracks
+
+For live TV, VOD, series and local items, generated FFmpeg templates map all
+available audio tracks (`-map 0:a?`) alongside the video. Copy templates retain
+the source codecs; transcode templates encode **each** track using their audio
+settings, which increases CPU use and bandwidth. Audio language metadata is
+normally retained. The source must actually provide the tracks, the output
+container must support their codecs, and the player must support audio-track
+selection. On Enigma2, use the receiver's audio menu; for VOD/series, MKV with
+ServiceApp/exteplayer3 (service `5002`) is recommended. Browser players may
+not expose multiple tracks. Redirect and pass-through deliver the original
+stream unchanged.
+
+On upgrade, saved **fields-based** templates with the old generated first-audio
+mapping are updated at startup; older fields-based imports are updated on
+import. Manual commands are never changed: replace `-map 0:a:0?` with
+`-map 0:a?` yourself if desired. An explicit `-an` still disables audio.
+
 ### Subtitles for VOD & series: change the container, not the pipeline
 
 MPEG-TS has **no slot for text subtitles**, and ffmpeg cannot convert text to a bitmap track without *rendering* it into the picture — which needs CPU video frames and would throw away hardware-only transcoding. So the fix is not a smarter subtitle mode, it is a different **container**: set the template's **Output** to **Matroska / MKV** and its **Subtitles** field to **Copy all**, and every track the source carries is copied straight through:

@@ -2204,8 +2204,16 @@ class StreamManager:
                              f"-bsf:v {have} removed")
                 del out[bsf_i:bsf_i + 2]
 
+        # The generated map carries all tracks: any incompatible secondary
+        # codec needs the same AC3 fallback as an incompatible first track.
+        # Explicit single-track manual maps keep the old first-track check.
+        maps = [out[i + 1] for i, t in enumerate(out[:-1]) if t == "-map"]
+        all_audio = any(m in ("0:a", "0:a?", "0", "0?") for m in maps)
+        audio_codecs = codecs.get("audio_codecs") or ([acodec] if acodec else [])
+        unsafe = next((c for c in (audio_codecs if all_audio else [acodec])
+                       if c and c not in _TS_AUDIO_CODECS), None)
         # ---- audio: MPEG-TS berth or a light AC3 re-encode ----------------
-        if copy_a and acodec and acodec not in _TS_AUDIO_CODECS:
+        if copy_a and unsafe:
             changed = False
             j = 0
             while j < len(out):
@@ -2228,7 +2236,7 @@ class StreamManager:
                     k = out.index("ac3")
                     out[k + 1:k + 1] = ["-b:a", "384k"]
                 await db_log("INFO", "stream", tag +
-                             f"audio codec {acodec} cannot ride MPEG-TS -> "
+                             f"audio codec {unsafe} cannot ride MPEG-TS -> "
                              "audio transcoded to AC3 (video stays copy)")
 
         return out
