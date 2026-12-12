@@ -29,7 +29,7 @@ from .database import SessionLocal, init_db
 from .models import FFmpegTemplate, Setting
 from .services import api_stats
 from .services.db_logging import cleanup_logs, db_log, stop_log_writer
-from .services.ffmpeg_templates import default_presets
+from .services.ffmpeg_templates import default_presets, upgrade_generated_audio_map
 from .services.stream_manager import MANAGER
 
 # uvicorn configures its own logging *before* it imports this module, and it
@@ -346,6 +346,12 @@ async def _seed_defaults() -> None:
                 if k in FFmpegOptions.__dataclass_fields__ and k not in ("name",):
                     setattr(row, k, v)
         rows = (await s.execute(select(FFmpegTemplate).order_by(FFmpegTemplate.id))).scalars().all()
+        # Upgrade the old generated first-audio mapping in saved fields-based
+        # templates, including imported/custom rows. Manual commands remain
+        # authoritative and marker templates have nothing to change.
+        for row in rows:
+            if row.command_source == "fields" and row.command:
+                row.command = upgrade_generated_audio_map(row.command)
         enabled = [row for row in rows if row.enabled]
         chosen = next((row for row in enabled if row.is_default), None)
         if chosen is None:

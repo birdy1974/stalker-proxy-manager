@@ -347,8 +347,8 @@ async def subtitle_streams(target: str, *, is_url: bool,
 # Vorbis/FLAC/PCM have no berth in MPEG-TS at all. Same cost discipline as
 # subtitle_streams: one ffmpeg run in analyze mode, 8 s wall-clock cap, 10 min
 # cache keyed without the per-play token. Returns
-#   {'video': codec|None, 'audio': codec|None}
-# (first non-attached-pic video, first audio) or None when the probe itself
+#   {'video': codec|None, 'audio': codec|None, 'audio_codecs': [codec, ...]}
+# (first non-attached-pic video, first audio, all audio codecs) or None when the probe itself
 # failed - the caller then leaves the command untouched (status quo).
 # --------------------------------------------------------------------------
 _CODECS_CACHE: dict[str, tuple[float, dict | None]] = {}
@@ -371,6 +371,9 @@ def prime_local_startup_cache(target: str, media: dict | None) -> None:
         "video": video.get("codec") if isinstance(video, dict) else None,
         "audio": audio[0].get("codec") if isinstance(audio, list) and audio
                  and isinstance(audio[0], dict) else None,
+        "audio_codecs": [a.get("codec") for a in audio
+                         if isinstance(a, dict) and a.get("codec")]
+                        if isinstance(audio, list) else [],
     }
     if codecs["video"] is not None or codecs["audio"] is not None:
         _cache_put(_CODECS_CACHE, codecs_key, codecs, _SUBS_CACHE_TTL)
@@ -388,17 +391,20 @@ def _parse_codecs(text: str) -> dict | None:
     if i != -1:
         text = text[:i]
     video = audio = None
+    audio_codecs = []
     for m in _RE_STREAM_AV.finditer(text):
         end = text.find("\n", m.start())
         line = text[m.start():end if end != -1 else len(text)]
         kind, codec = m.group(1).lower(), m.group(2).lower()
         if kind == "video" and video is None and "(attached pic)" not in line:
             video = codec
-        elif kind == "audio" and audio is None:
-            audio = codec
+        elif kind == "audio":
+            audio_codecs.append(codec)
+            if audio is None:
+                audio = codec
     if video is None and audio is None:
         return None
-    return {"video": video, "audio": audio}
+    return {"video": video, "audio": audio, "audio_codecs": audio_codecs}
 
 
 async def media_codecs(target: str, *, is_url: bool) -> dict | None:

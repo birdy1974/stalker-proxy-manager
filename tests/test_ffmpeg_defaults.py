@@ -166,3 +166,19 @@ def test_parsing_source_fps_does_not_invent_a_25_fps_override():
     # A partial parse still retains an explicitly supplied dormant field.
     copy = build_command(FFmpegOptions(video_codec="copy", fps="50"))
     assert parse_command(copy, base={"fps":"50"})["options"]["fps"] == "50"
+
+async def test_upgrade_saved_generated_audio_maps_but_preserve_manual_commands():
+    await _seed_defaults()
+    generated = build_command(FFmpegOptions(hw_accel="none"))
+    old = generated.replace("-map 0:a?", "-map 0:a:0?")
+    async with SessionLocal() as db:
+        db.add_all([
+            FFmpegTemplate(name="Saved fields", command_source="fields", command=old),
+            FFmpegTemplate(name="Saved manual", command_source="manual", command=old),
+        ])
+        await db.commit()
+    await _seed_defaults()
+    await _seed_defaults()  # idempotent
+    items = await catalog()
+    assert items["Saved fields"].command == generated
+    assert items["Saved manual"].command == old

@@ -701,6 +701,11 @@ async def import_config(payload: dict, db=Depends(get_db)):
         for k, v in t.items():
             if hasattr(row, k) and k != "id":
                 setattr(row, k, v)
+        # Older fields-based exports still contain the former first-audio map.
+        # Do not reinterpret explicit manual FFmpeg commands.
+        if row.command_source == "fields" and row.command:
+            from ..services.ffmpeg_templates import upgrade_generated_audio_map
+            row.command = upgrade_generated_audio_map(row.command)
         if not exists:
             db.add(row)
         applied["imported"] += 1

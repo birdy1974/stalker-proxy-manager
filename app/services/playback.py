@@ -30,7 +30,7 @@ KIND_DEFAULT_COL = {
     "series": "ffmpeg_template_series_id",
     "local": "ffmpeg_template_local_id",
 }
-_PASS_CMD = f"ffmpeg -i {URL_PLACEHOLDER} -c copy -f mpegts pipe:1"
+_PASS_CMD = f"ffmpeg -i {URL_PLACEHOLDER} -map 0:v:0 -map 0:a? -c copy -f mpegts pipe:1"
 
 
 def area_kind(kind: str) -> str:

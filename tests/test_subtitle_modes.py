@@ -167,7 +167,7 @@ async def test_dvb_keeps_native_dvb_tracks_mapped():
     args = await _gate(cmd, "/media/movie.mkv",
                        [{"index": 2, "codec": "subrip"},
                         {"index": 3, "codec": "dvb_subtitle"}])
-    assert _specs(args) == ["0:v:0", "0:a:0?", "0:s:1"]
+    assert _specs(args) == ["0:v:0", "0:a?", "0:s:1"]
     assert args[args.index("-c:s") + 1] == "dvbsub"
     assert "-sn" not in args
 
